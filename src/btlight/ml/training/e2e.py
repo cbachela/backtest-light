@@ -320,6 +320,7 @@ def run(
     executed_exits=None,
     log=None,
     vol_anchor=True,
+    seed=7,
 ):
     dynamic = isinstance(panel, DynamicPanel)
     if isinstance(members, bool) or not isinstance(members, int) or members < 1:
@@ -370,7 +371,8 @@ def run(
             ),
             asset_cap=None if equal_weight else 0.1,
             members=members,
-            member_seeds=list(range(7, 7 + members)),
+            seed=seed,
+            member_seeds=list(range(seed, seed + members)),
             dtype="float64",
             torch_threads=1,
             solver=None if equal_weight else "Clarabel",
@@ -388,7 +390,7 @@ def run(
         )
 
     # Historical risk scores portfolios; Gaussian forecasts supply allocation risk.
-    torch.manual_seed(7)
+    torch.manual_seed(seed)
     torch.set_num_threads(1)
     factors = range(len(panel.dates)) if dynamic else covariance_factors(panel)
     correlations = (
@@ -474,9 +476,9 @@ def run(
         )
         fitted = []
         for member in range(members):
-            seed = 7 + member
+            member_seed = seed + member
             if members > 1:
-                torch.manual_seed(seed)
+                torch.manual_seed(member_seed)
                 model = GaussianReturnPredictor(
                     panel.features.shape[-1], initial_variance=initial_variance,
                     variance_floor=variance_floor,
@@ -484,7 +486,7 @@ def run(
 
             def member_log(event, **fields):
                 if log and members > 1:
-                    log(event, member=member + 1, seed=seed, **fields)
+                    log(event, member=member + 1, seed=member_seed, **fields)
                 elif log:
                     log(event, **fields)
 
@@ -656,7 +658,7 @@ def run(
             assets=panel.assets,
             member_mean=np.concatenate([r[5] for r in distribution_records], axis=1),
             member_variance=np.concatenate([r[6] for r in distribution_records], axis=1),
-            member_seeds=np.arange(7, 7 + members),
+            member_seeds=np.arange(seed, seed + members),
             mixture_weights=np.full(members, 1 / members),
             nll_per_asset=np.array(forecast_scores)[:, 0],
             mean=np.concatenate([r[1] for r in distribution_records]),
@@ -680,7 +682,7 @@ def run(
             assets=panel.assets,
             member_mean=np.stack([r[5] for r in distribution_records]),
             member_variance=np.stack([r[6] for r in distribution_records]),
-            member_seeds=np.arange(7, 7 + members),
+            member_seeds=np.arange(seed, seed + members),
             mixture_weights=np.full(members, 1 / members),
             mean=np.stack([r[1] for r in distribution_records]),
             variance=np.stack([r[2] for r in distribution_records]),
@@ -700,7 +702,7 @@ def run(
         )
         print(f"Saved return-distribution diagnostics to {path}")
 
-    model_name = "Wang E2E" if finetune else "Point PTO"
+    model_name = "Point E2E" if finetune else "Point PTO"
     if probabilistic:
         model_name = f"Gaussian returns {strategy.upper()}"
         if members > 1:
@@ -723,7 +725,7 @@ def run(
         cost=cost,
         smoke=smoke,
         pretrain=pretrain,
-        seeds=None if equal_weight else ";".join(str(7 + m) for m in range(members)),
+        seeds=None if equal_weight else ";".join(str(seed + m) for m in range(members)),
         first_test=first_test,
         train_months="expanding" if train_months is None else train_months,
         validation_months=validation_months,

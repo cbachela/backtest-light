@@ -5,6 +5,7 @@ All runs must cover the same test months. Writes outputs/comparison_<timestamp>/
 """
 
 import argparse
+import math
 from datetime import datetime
 from pathlib import Path
 
@@ -26,6 +27,8 @@ ORDER = [
 ]
 PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6"]
 BENCHMARK = "equal_weight"
+# Total one-way costs in basis points, charged on each run's saved turnover.
+COSTS_BP = (10, 25, 50)
 
 
 def run_name(folder):
@@ -38,33 +41,82 @@ def latest_runs(root):
     runs = {}
     for folder in sorted(root.iterdir()):  # timestamps sort chronologically; newest wins
         name = run_name(folder) if folder.is_dir() else None
-        if name and (folder / f"{name}_returns.csv").is_file():
+        # Extra-seed runs are compared by passing their folders explicitly.
+        if name and "_seed" not in name and (folder / f"{name}_returns.csv").is_file():
             runs[name] = folder
     return list(runs.values())
 
 
+def net_of_costs(returns, periods, run_cost):
+    """CAGR, Sharpe and active return vs equal weight at each total one-way cost."""
+    # Saved returns are net of the run's own cost; add it back so columns mean total cost.
+    gross = returns.portfolio + run_cost * returns.turnover
+    stats = {}
+    for bp in COSTS_BP:
+        net = gross - bp / 1e4 * returns.turnover
+        stats[f"cagr_net_{bp}bp"] = performance(net, periods)["cagr"]
+        stats[f"sharpe_net_{bp}bp"] = performance(net, periods)["sharpe_ratio"]
+        stats[f"ew_active_return_net_{bp}bp"] = (net - returns.equal_weight).mean() * periods
+    return stats
+
+
+def paired_tests(series, periods):
+    """E2E minus PTO per model pair: mean monthly difference with Newey-West t, Holm p.
+
+    Both runs face the same months, so pairing removes most of the shared market noise.
+    Returns are as saved, i.e. net of the cost each run was trained with.
+    """
+    rows = []
+    for e2e in series:
+        pto = e2e.replace("_e2e", "_pto")
+        if "_e2e" not in e2e or pto not in series:
+            continue
+        d = series[e2e] - series[pto]
+        n, centred = len(d), d - d.mean()
+        lags = int(4 * (n / 100) ** (2 / 9))  # Newey-West rule-of-thumb bandwidth
+        variance = centred @ centred / n + 2 * sum(
+            (1 - k / (lags + 1)) * (centred[k:] @ centred[:-k]) / n for k in range(1, lags + 1)
+        )
+        t = d.mean() / math.sqrt(variance / n)
+        rows.append({"e2e": e2e, "pto": pto, "periods": n, "lags": lags,
+                     "annualized_difference": d.mean() * periods, "nw_tstat": t,
+                     # Two-sided normal p-value; large-sample approximation.
+                     "p_value": math.erfc(abs(t) / math.sqrt(2))})
+    # Holm step-down adjustment across the pairs tested together.
+    rows.sort(key=lambda r: r["p_value"])
+    running = 0.0
+    for i, row in enumerate(rows):
+        running = max(running, min(1.0, (len(rows) - i) * row["p_value"]))
+        row["p_holm"] = running
+    return pd.DataFrame(rows)
+
+
 def compare(folders, output):
-    rows, paths, dates = [], {}, None
+    rows, paths, dates, series = [], {}, None, {}
     for folder in folders:
         name = run_name(folder)
         returns = read_returns(folder / f"{name}_returns.csv")
         if dates is None:
             dates, benchmark = returns.date, returns
+            gap = np.median(np.diff(returns.realized).astype("timedelta64[D]").astype(int))
+            periods = 12 if gap >= 20 else 252
         elif not returns.date.equals(dates):
             raise ValueError(f"{folder.name} covers different test months")
         summary = pd.read_csv(folder / f"{name}.csv").iloc[0].to_dict()
-        rows.append({"run": name, **summary})
+        rows.append({"run": name, **summary,
+                     **net_of_costs(returns, periods, summary.get("cost", 0.0))})
         paths[name] = (1 + returns.portfolio).cumprod()
+        series[name] = returns.portfolio.to_numpy()
     # The equal-weight benchmark is in every returns file; add it unless that run is present.
     if BENCHMARK not in paths:
-        gap = np.median(np.diff(benchmark.realized).astype("timedelta64[D]").astype(int))
-        stats = performance(benchmark.equal_weight, 12 if gap >= 20 else 252)
+        stats = performance(benchmark.equal_weight, periods)
         rows.append({"run": BENCHMARK, "model": "Equal-weight benchmark",
                      "observations": len(benchmark), **stats})
         paths[BENCHMARK] = (1 + benchmark.equal_weight).cumprod()
     table = pd.DataFrame(rows)
     output.mkdir(parents=True, exist_ok=False)
     table.to_csv(output / "comparison.csv", index=False)
+    paired_tests(series, periods).to_csv(output / "paired_tests.csv", index=False)
 
     models = sorted((r for r in paths if r != BENCHMARK),
                     key=lambda r: ORDER.index(r) if r in ORDER else len(ORDER))

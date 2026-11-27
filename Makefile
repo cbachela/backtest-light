@@ -19,9 +19,12 @@ test:
 # (expanding/60/12 windows, first test 2006-01-01, 100 epochs).
 
 MEMBERS ?= 5
+# One-way cost used in training and evaluation; SEED=8 etc. for repeat runs.
+COST ?= 0.0025
+SEED ?= 7
 MODELS = equal_weight gaussian gaussian_pto baseline baseline_pto \
          gaussian_ensemble gaussian_ensemble_pto
-TRAIN = uv run --no-sync python demo/ml/train.py --panel data/monthly.npz
+TRAIN = uv run --no-sync python demo/ml/train.py --panel data/monthly.npz --cost $(COST) --seed $(SEED)
 
 experiments:
 	$(MAKE) -j$(words $(MODELS)) $(MODELS)
