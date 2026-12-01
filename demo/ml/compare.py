@@ -1,4 +1,4 @@
-"""Compare finished runs: one metrics table plus a CAGR bar chart and wealth paths.
+"""Compare finished runs: one metrics table plus a growth-of-1 chart.
 
 Pass run folders, or none to use the newest finished run of each model in outputs/.
 All runs must cover the same test months. Writes outputs/comparison_<timestamp>/.
@@ -15,7 +15,6 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from matplotlib.ticker import PercentFormatter
 
 from btlight.ml.training.portfolio_data import performance
 from plot_results import GRID, INK, log_axis, read_returns, style
@@ -27,6 +26,13 @@ ORDER = [
 ]
 PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6"]
 BENCHMARK = "equal_weight"
+# Legend names by run, matching the thesis tables (also for runs saved under older names).
+LABELS = {
+    "baseline_pto": "Point PTO", "baseline_e2e": "Point E2E",
+    "gaussian_pto": "Gaussian PTO", "gaussian_e2e": "Gaussian E2E",
+    "gaussian_pto_ensemble5": "Gaussian ensemble PTO",
+    "gaussian_e2e_ensemble5": "Gaussian ensemble E2E", BENCHMARK: "Equal weight",
+}
 # Total one-way costs in basis points, charged on each run's saved turnover.
 COSTS_BP = (10, 25, 50)
 
@@ -41,8 +47,8 @@ def latest_runs(root):
     runs = {}
     for folder in sorted(root.iterdir()):  # timestamps sort chronologically; newest wins
         name = run_name(folder) if folder.is_dir() else None
-        # Extra-seed runs are compared by passing their folders explicitly.
-        if name and "_seed" not in name and (folder / f"{name}_returns.csv").is_file():
+        # Seed and depth variants are compared by passing their folders explicitly.
+        if name and "_seed" not in name and "_depth" not in name and (folder / f"{name}_returns.csv").is_file():
             runs[name] = folder
     return list(runs.values())
 
@@ -123,32 +129,18 @@ def compare(folders, output):
     if len(models) > len(PALETTE):
         raise ValueError("more models than chart colors; compare fewer runs")
     colors = {**dict(zip(models, PALETTE)), BENCHMARK: INK}
-    labels = dict(zip(table.run, table.model))
-    fig, (left, right) = plt.subplots(1, 2, figsize=(12, 5), width_ratios=[1, 1.4])
-
-    ranked = table.sort_values("cagr")
-    left.barh(ranked.model, ranked.cagr, height=0.6,
-              color=[INK if r == BENCHMARK else PALETTE[0] for r in ranked.run])
-    for y, value in enumerate(ranked.cagr):
-        left.annotate(f"{value:.1%}", (value, y), xytext=(4 if value >= 0 else -4, 0),
-                      textcoords="offset points", va="center",
-                      ha="left" if value >= 0 else "right", fontsize=8, color=INK)
-    left.margins(x=0.2)  # room for the value labels at both ends
-    left.axvline(0, color=INK, linewidth=0.8)
-    left.xaxis.set_major_formatter(PercentFormatter(1))
-    style(left, "Compound annual growth rate (CAGR)")
-    left.grid(axis="y", visible=False)
-    left.grid(axis="x", color=GRID, linewidth=0.8)
-
+    labels = {run: LABELS.get(run, model) for run, model in zip(table.run, table.model)}
+    fig, ax = plt.subplots(figsize=(8, 5))
     for run in models + [BENCHMARK]:
-        right.plot(benchmark.realized, paths[run], color=colors[run], linewidth=2,
-                   linestyle="--" if run == BENCHMARK else "-", label=labels[run])
-    log_axis(right)
-    right.legend(frameon=False, fontsize=8)
-    style(right, "Growth of 1 (log scale)")
+        ax.plot(benchmark.realized, paths[run], color=colors[run], linewidth=2,
+                linestyle="--" if run == BENCHMARK else "-", label=labels[run])
+    log_axis(ax)
+    ax.legend(frameon=False, fontsize=8)
+    style(ax, "Growth of 1 (log scale)")
 
     fig.tight_layout()
     fig.savefig(output / "comparison.png", dpi=150)
+    fig.savefig(output / "comparison.pdf")  # vector copy for the thesis
     plt.close(fig)
     return output
 

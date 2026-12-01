@@ -22,9 +22,10 @@ MEMBERS ?= 5
 # One-way cost used in training and evaluation; SEED=8 etc. for repeat runs.
 COST ?= 0.0025
 SEED ?= 7
+DEPTH ?= 3
 MODELS = equal_weight gaussian gaussian_pto baseline baseline_pto \
          gaussian_ensemble gaussian_ensemble_pto
-TRAIN = uv run --no-sync python demo/ml/train.py --panel data/monthly.npz --cost $(COST) --seed $(SEED)
+TRAIN = uv run --no-sync python demo/ml/train.py --panel data/monthly.npz --cost $(COST) --seed $(SEED) --depth $(DEPTH)
 
 experiments:
 	$(MAKE) -j$(words $(MODELS)) $(MODELS)

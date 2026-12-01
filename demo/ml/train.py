@@ -61,6 +61,7 @@ def main():
     # gamma = A/2 with relative risk aversion A = 10; gamma 1 left most weights at the cap.
     parser.add_argument("--risk-aversion", type=float, default=5.0)
     parser.add_argument("--cost", type=float, default=0.0)
+    parser.add_argument("--depth", type=int, default=3, help="Hidden layers (32-16-8-4-2); 0 = linear")
     parser.add_argument("--seed", type=int, default=7, help="Initialization seed (ensembles: first member)")
     parser.add_argument(
         "--no-vol-anchor", action="store_true",
@@ -81,6 +82,8 @@ def main():
     )
     if args.members > 1:
         name += f"_ensemble{args.members}"
+    if args.depth != 3:  # non-default variants keep their own names, like seeds
+        name += f"_depth{args.depth}"
     if args.seed != 7:  # the default seed keeps the plain name used by compare.py
         name += f"_seed{args.seed}"
     stamp = datetime.now().astimezone().strftime("%Y-%m-%d_%H-%M-%S-%f_%z")
@@ -150,6 +153,7 @@ def main():
                 cost=args.cost,
                 vol_anchor=not args.no_vol_anchor,
                 seed=args.seed,
+                depth=args.depth,
                 # Start near typical monthly variance (~8% vol); 1e-4 fits the daily synthetic panel.
                 initial_variance=1e-4 if synthetic else 6e-3,
                 first_test=args.first_test or ("2014-01-01" if synthetic else "2006-01-01"),

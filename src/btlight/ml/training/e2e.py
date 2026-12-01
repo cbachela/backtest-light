@@ -321,6 +321,7 @@ def run(
     log=None,
     vol_anchor=True,
     seed=7,
+    depth=3,
 ):
     dynamic = isinstance(panel, DynamicPanel)
     if isinstance(members, bool) or not isinstance(members, int) or members < 1:
@@ -346,7 +347,9 @@ def run(
     if log:
         # Built before seeding below, so describing it does not change any initialization.
         architecture = None if equal_weight else str(
-            (GaussianReturnPredictor if probabilistic else ReturnPredictor)(panel.features.shape[-1])
+            (GaussianReturnPredictor if probabilistic else ReturnPredictor)(
+                panel.features.shape[-1], depth
+            )
         )
         log(
             "run_start",
@@ -372,6 +375,7 @@ def run(
             asset_cap=None if equal_weight else 0.1,
             members=members,
             seed=seed,
+            depth=None if equal_weight else depth,
             member_seeds=list(range(seed, seed + members)),
             dtype="float64",
             torch_threads=1,
@@ -442,11 +446,12 @@ def run(
         elif probabilistic:
             model = GaussianReturnPredictor(
                 panel.features.shape[-1],
+                depth,
                 initial_variance=initial_variance,
                 variance_floor=variance_floor,
             ).double()
         else:
-            model = ReturnPredictor(panel.features.shape[-1]).double()
+            model = ReturnPredictor(panel.features.shape[-1], depth).double()
         if log:
             log(
                 "window_start",
@@ -480,7 +485,7 @@ def run(
             if members > 1:
                 torch.manual_seed(member_seed)
                 model = GaussianReturnPredictor(
-                    panel.features.shape[-1], initial_variance=initial_variance,
+                    panel.features.shape[-1], depth, initial_variance=initial_variance,
                     variance_floor=variance_floor,
                 ).double()
 
@@ -704,9 +709,9 @@ def run(
 
     model_name = "Point E2E" if finetune else "Point PTO"
     if probabilistic:
-        model_name = f"Gaussian returns {strategy.upper()}"
+        model_name = f"Gaussian {strategy.upper()}"
         if members > 1:
-            model_name += f" ensemble ({members})"
+            model_name = f"Gaussian ensemble ({members}) {strategy.upper()}"
     if equal_weight:
         model_name = "Equal weight"
     result = summarize(panel, records)
@@ -725,6 +730,7 @@ def run(
         cost=cost,
         smoke=smoke,
         pretrain=pretrain,
+        depth=None if equal_weight else depth,
         seeds=None if equal_weight else ";".join(str(seed + m) for m in range(members)),
         first_test=first_test,
         train_months="expanding" if train_months is None else train_months,

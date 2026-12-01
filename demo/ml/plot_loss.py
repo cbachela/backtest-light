@@ -44,10 +44,9 @@ def plot_loss(path, output=None):
                 label = f" member {member}" if len({r.get("member", 1) for r in values}) > 1 else ""
                 ax.plot(epochs, [r["train_loss"] for r in member_values], ".-", label="Training" + label)
                 ax.plot(epochs, [r["validation_loss"] for r in member_values], ".-", label="Validation" + label)
-            ax.set(title=f"{window} · {stage.upper()}", xlabel="Epoch", ylabel="Loss")
+            ax.set(xlabel=f"Epoch ({window}, {stage.upper()})", ylabel="Loss")
             ax.grid(alpha=0.2)
             ax.legend()
-    fig.suptitle(path.stem)
     fig.tight_layout()
     output = Path(output) if output else path.with_suffix(".loss.png")
     if output.resolve() == path.resolve():

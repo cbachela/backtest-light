@@ -20,8 +20,9 @@ PORTFOLIO, BENCHMARK = "#2a78d6", "#eb6834"
 INK, GRID = "#52514e", "#e4e3df"
 
 
-def style(ax, title):
-    ax.set_title(title, loc="left", fontsize=10, color="#0b0b0b")
+def style(ax, label):
+    # No titles: figures are captioned in the thesis, so the axis label names the panel.
+    ax.set_ylabel(label, fontsize=9, color=INK)
     ax.grid(axis="y", color=GRID, linewidth=0.8)
     ax.set_axisbelow(True)
     for side in ("top", "right"):
@@ -60,7 +61,7 @@ def plot_run(path, output):
     ax.plot(when, wealth.portfolio / wealth.equal_weight - 1, color=PORTFOLIO, linewidth=2)
     ax.axhline(0, color=INK, linewidth=0.8)
     ax.yaxis.set_major_formatter(PercentFormatter(1))
-    style(ax, "Cumulative performance relative to equal weight")
+    style(ax, "Cumulative return relative to equal weight")
 
     ax = axes[1, 0]
     for label, (column, color) in series.items():
@@ -81,7 +82,6 @@ def plot_run(path, output):
     style(ax, "Calendar-year return")
 
     # One legend for all panels; colors mean the same thing everywhere.
-    fig.suptitle(Path(path).stem.removesuffix("_returns"), x=0.01, ha="left", fontsize=11)
     fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="upper right", ncol=2,
                frameon=False, fontsize=9)
     fig.tight_layout(rect=(0, 0, 1, 0.97))
