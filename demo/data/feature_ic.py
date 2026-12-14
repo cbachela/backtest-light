@@ -9,7 +9,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
 from btlight.data.jkp import FEATURES, ISSUE_FLAGS, size_screen
 
 
@@ -64,15 +63,15 @@ def residual(rows, feature, controls):
 
 
 def summary(ic, coverage):
-    return dict(
-        months=len(ic),
-        mean_ic=ic.mean(),
-        nw_t=newey_west_t(ic),
-        positive_share=(ic > 0).mean(),
-        coverage=coverage,
-        ic_1991_1998=ic[ic.index < "1999-01-01"].mean(),
-        ic_1999_2005=ic[ic.index >= "1999-01-01"].mean(),
-    )
+    return {
+        "months": len(ic),
+        "mean_ic": ic.mean(),
+        "nw_t": newey_west_t(ic),
+        "positive_share": (ic > 0).mean(),
+        "coverage": coverage,
+        "ic_1991_1998": ic[ic.index < "1999-01-01"].mean(),
+        "ic_1999_2005": ic[ic.index >= "1999-01-01"].mean(),
+    }
 
 
 def main():

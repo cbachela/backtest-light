@@ -61,7 +61,7 @@ def main():
     # gamma = A/2 with relative risk aversion A = 10; gamma 1 left most weights at the cap.
     parser.add_argument("--risk-aversion", type=float, default=5.0)
     parser.add_argument("--cost", type=float, default=0.0)
-    parser.add_argument("--depth", type=int, default=3, help="Hidden layers (32-16-8-4-2); 0 = linear")
+    parser.add_argument("--depth", type=int, default=3, help="Hidden layers: 3 = 32-16-8, 2 = 32-16, 1 = 32, 0 = linear (up to 5)")
     parser.add_argument("--seed", type=int, default=7, help="Initialization seed (ensembles: first member)")
     parser.add_argument(
         "--no-vol-anchor", action="store_true",
@@ -82,6 +82,8 @@ def main():
     )
     if args.members > 1:
         name += f"_ensemble{args.members}"
+    if args.risk_aversion != 5:  # risk-aversion sweep runs, collected by sweep.py
+        name += f"_gamma{args.risk_aversion:g}"
     if args.depth != 3:  # non-default variants keep their own names, like seeds
         name += f"_depth{args.depth}"
     if args.seed != 7:  # the default seed keeps the plain name used by compare.py
@@ -89,6 +91,10 @@ def main():
     stamp = datetime.now().astimezone().strftime("%Y-%m-%d_%H-%M-%S-%f_%z")
     output = Path("outputs") / f"{stamp}_{name}" / f"{name}.csv"
     distribution_output = output.with_suffix(".npz") if args.prediction == "gaussian" else None
+    # Point forecasts get their own file name; <name>.npz stays the Gaussian export.
+    forecast_output = (
+        output.with_name(f"{name}_forecasts.npz") if args.prediction == "point" else None
+    )
 
     # Model constants live in Python; the CLI controls the experiment only.
     if args.members < 1 or (args.members != 1 and args.model != "gaussian"):
@@ -109,6 +115,7 @@ def main():
         "output": str(output),
         "windows_output": str(windows_output),
         "distribution_output": str(distribution_output) if distribution_output else None,
+        "forecast_output": str(forecast_output) if forecast_output else None,
     }
     started = perf_counter()
     with log_path.open("x", buffering=1) as stream:
@@ -160,6 +167,7 @@ def main():
                 **windows,
                 smoke=args.smoke,
                 distribution_output=distribution_output,
+                forecast_output=forecast_output,
                 executed_exits=membership_exits(panel) if isinstance(panel, DynamicPanel) else None,
                 log=log,
             )

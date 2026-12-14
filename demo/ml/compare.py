@@ -15,9 +15,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-
 from btlight.ml.training.portfolio_data import performance
-from plot_results import GRID, INK, log_axis, read_returns, style
+from plot_results import INK, log_axis, read_returns, style
 
 # Fixed model order, so a model keeps its color across comparisons.
 ORDER = [
@@ -47,8 +46,9 @@ def latest_runs(root):
     runs = {}
     for folder in sorted(root.iterdir()):  # timestamps sort chronologically; newest wins
         name = run_name(folder) if folder.is_dir() else None
-        # Seed and depth variants are compared by passing their folders explicitly.
-        if name and "_seed" not in name and "_depth" not in name and (folder / f"{name}_returns.csv").is_file():
+        # Seed, depth, gamma and oracle runs are compared by passing their folders explicitly.
+        variant = any(tag in (name or "") for tag in ("_seed", "_depth", "_gamma", "oracle"))
+        if name and not variant and (folder / f"{name}_returns.csv").is_file():
             runs[name] = folder
     return list(runs.values())
 

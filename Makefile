@@ -23,13 +23,22 @@ MEMBERS ?= 5
 COST ?= 0.0025
 SEED ?= 7
 DEPTH ?= 3
+GAMMA ?= 5
+# Risk-aversion sweep (gamma 5 is the main run); point and Gaussian models only.
+GAMMAS = 0.1 0.5 1 2.5 7.5 10
+SWEEP_MODELS = baseline baseline_pto gaussian gaussian_pto
 MODELS = equal_weight gaussian gaussian_pto baseline baseline_pto \
          gaussian_ensemble gaussian_ensemble_pto
-TRAIN = uv run --no-sync python demo/ml/train.py --panel data/monthly.npz --cost $(COST) --seed $(SEED) --depth $(DEPTH)
+TRAIN = uv run --no-sync python demo/ml/train.py --panel data/monthly.npz --cost $(COST) --seed $(SEED) --depth $(DEPTH) --risk-aversion $(GAMMA)
 
 experiments:
 	$(MAKE) -j$(words $(MODELS)) $(MODELS)
 	$(MAKE) compare
+
+# One gamma at a time, its four models in parallel; then the sweep table and figure.
+sweep:
+	for g in $(GAMMAS); do $(MAKE) -j$(words $(SWEEP_MODELS)) $(SWEEP_MODELS) GAMMA=$$g || exit 1; done
+	uv run --no-sync python demo/ml/sweep.py
 
 # Table and plots comparing the newest finished run of each model.
 compare:
@@ -47,4 +56,4 @@ gaussian_ensemble:
 gaussian_ensemble_pto:
 	$(TRAIN) --model gaussian --members $(MEMBERS) --no-e2e
 
-.PHONY: install install-editable format format-check test experiments compare $(MODELS)
+.PHONY: install install-editable format format-check test experiments compare sweep $(MODELS)

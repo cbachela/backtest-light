@@ -317,6 +317,7 @@ def run(
     correlation_shrinkage=0.1,
     nll_weight=1e-3,
     distribution_output=None,
+    forecast_output=None,
     executed_exits=None,
     log=None,
     vol_anchor=True,
@@ -343,6 +344,8 @@ def run(
     if distribution_output is not None:  # noqa: SIM102
         if not probabilistic or Path(distribution_output).suffix != ".npz":
             raise ValueError("distribution_output requires gaussian prediction and an .npz path")
+    if forecast_output is not None and (prediction != "point" or Path(forecast_output).suffix != ".npz"):
+        raise ValueError("forecast_output requires point prediction and an .npz path")
 
     if log:
         # Built before seeding below, so describing it does not change any initialization.
@@ -421,6 +424,7 @@ def run(
     )
     records = []
     distribution_records = []
+    forecast_records = []  # point models: (date, mean, weights)
     forecast_scores = []
     test_stats = []
     window_rows = []
@@ -491,7 +495,7 @@ def run(
 
             def member_log(event, **fields):
                 if log and members > 1:
-                    log(event, member=member + 1, seed=member_seed, **fields)
+                    log(event, member=member + 1, seed=member_seed, **fields)  # noqa: B023
                 elif log:
                     log(event, **fields)
 
@@ -628,6 +632,9 @@ def run(
                             )
                         )
 
+                if forecast_output is not None:
+                    forecast_records.append((t, mu.numpy(), weights.numpy()))
+
                 # Approximate turnover from weight changes, without return-drift adjustment.
                 turnover = ((weights - previous).abs().sum() + exit_weight).item() / 2
                 records.append((t, weights.numpy(), cost * turnover))
@@ -706,6 +713,29 @@ def run(
             interpretation="Gaussian mixture panel-target returns; no parameter posterior",
         )
         print(f"Saved return-distribution diagnostics to {path}")
+
+    # Point forecasts use the same keys as the Gaussian export, without variances.
+    if forecast_output is not None:
+        path = Path(forecast_output)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        ids = [r[0] for r in forecast_records]
+        if dynamic:
+            arrays = {
+                "offsets": np.r_[0, np.cumsum([len(r[1]) for r in forecast_records])],
+                "asset_index": np.concatenate([panel.asset_index[panel.day(t)] for t in ids]),
+                "mean": np.concatenate([r[1] for r in forecast_records]),
+                "weights": np.concatenate([r[2] for r in forecast_records]),
+                "targets": np.concatenate([panel.targets[panel.day(t)] for t in ids]),
+            }
+        else:
+            arrays = {
+                "label_end": panel.label_end[ids],
+                "mean": np.stack([r[1] for r in forecast_records]),
+                "weights": np.stack([r[2] for r in forecast_records]),
+                "targets": panel.targets[ids],
+            }
+        np.savez_compressed(path, dates=panel.dates[ids], assets=panel.assets, **arrays,
+                            interpretation=f"point {strategy.upper()} mean forecasts and weights")
 
     model_name = "Point E2E" if finetune else "Point PTO"
     if probabilistic:
