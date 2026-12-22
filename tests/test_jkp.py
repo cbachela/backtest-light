@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 
 from btlight.data.jkp import FEATURES, ISSUE_FLAGS, prepare_jkp
-from btlight.data.panel import Panel
+from btlight.data.panel import DynamicPanel
 
 
 def source(months=6, companies=14):
@@ -40,4 +40,4 @@ def test_monthly_panel_screen_missing_and_roundtrip(tmp_path):
     assert panel.features[row, names.index("be_me_normal")] == 0
     np.testing.assert_allclose(panel.risk_variance, 0.02**2 * 21)
     panel.save(tmp_path / "monthly.npz")
-    np.testing.assert_array_equal(Panel.load(tmp_path / "monthly.npz").features, panel.features)
+    np.testing.assert_array_equal(DynamicPanel.load(tmp_path / "monthly.npz").features, panel.features)

@@ -2,7 +2,6 @@ import numpy as np
 import pytest
 import torch
 from btlight.ml.model.ensemble import (
-    allocation_factor,
     marginal_quantile,
     mixture_moments,
     mixture_nll,
@@ -16,9 +15,9 @@ def test_mixture_moments_density_and_quantiles():
     components = [torch.distributions.MultivariateNormal(m, torch.diag(v))
                   for m, v in zip(means, variances)]
     mean, within, disagreement = mixture_moments(components)
+    # Mixture covariance: average member covariance plus the disagreement outer product.
     expected = torch.diag(variances.mean(0)) + (means - mean).T @ (means - mean) / 2
-    factor = allocation_factor(components, disagreement)
-    torch.testing.assert_close(factor.T @ factor, expected)
+    torch.testing.assert_close(torch.diag(within) + disagreement.T @ disagreement, expected)
     torch.testing.assert_close(within, variances.mean(0))
     realized = torch.tensor([0.2, 0.1], dtype=torch.float64)
     density = sum(d.log_prob(realized).exp() for d in components) / 2
@@ -70,7 +69,7 @@ def test_low_rank_allocation_matches_dense_and_has_gradients():
 
 
 @pytest.mark.parametrize("finetune", [False, True])
-def test_fixed_ensemble_walk_forward(tmp_path, finetune):
+def test_ensemble_walk_forward(tmp_path, finetune):
     from btlight.data.panel import synthetic_panel
     from btlight.ml.training.e2e import run
 
@@ -82,10 +81,10 @@ def test_fixed_ensemble_walk_forward(tmp_path, finetune):
     assert result.members.iloc[0] == 2
     assert np.isfinite(result.test_nll_per_asset.iloc[0])
     with np.load(path) as saved:
-        np.testing.assert_allclose(saved["mean"], saved["member_mean"].mean(1))
-        expected = saved["member_variance"].mean(1) + saved["member_mean"].var(1)
+        np.testing.assert_allclose(saved["mean"], saved["member_mean"].mean(0))
+        expected = saved["member_variance"].mean(0) + saved["member_mean"].var(0)
         np.testing.assert_allclose(saved["variance"], expected)
-        assert not np.allclose(saved["member_mean"][:, 0], saved["member_mean"][:, 1])
+        assert not np.allclose(saved["member_mean"][0], saved["member_mean"][1])
         np.testing.assert_array_equal(saved["member_seeds"], [7, 8])
     epochs = [fields for event, fields in events if event == "epoch"]
     assert {r["member"] for r in epochs} == {1, 2}

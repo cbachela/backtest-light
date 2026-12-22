@@ -13,15 +13,9 @@ class GaussianEnsemble(nn.Module):
             raise ValueError("ensemble requires at least one member")
         self.members = nn.ModuleList(members)
 
-    def predict_components(self, features, correlation=None):
-        if correlation is None:
-            return [
-                torch.distributions.Independent(
-                    torch.distributions.Normal(mean, variance.sqrt()), 1
-                )
-                for mean, variance in (m.predict_moments(features) for m in self.members)
-            ]
-        return [m.predict_distribution(features, correlation) for m in self.members]
+    def predict_components(self, features):
+        """One independent Gaussian per member."""
+        return [m.predict_distribution(features) for m in self.members]
 
 
 def mixture_moments(components):
@@ -51,9 +45,3 @@ def marginal_quantile(components, probability):
         lower = torch.where(below, middle, lower)
         upper = torch.where(below, upper, middle)
     return (lower + upper) / 2
-
-
-def allocation_factor(components, disagreement):
-    covariance = torch.stack([d.covariance_matrix for d in components]).mean(0)
-    covariance = covariance + disagreement.T @ disagreement
-    return torch.linalg.cholesky(covariance).T

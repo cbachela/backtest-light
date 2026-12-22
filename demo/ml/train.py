@@ -22,7 +22,7 @@ from pathlib import Path
 from time import perf_counter
 
 import pandas as pd
-from btlight.data.panel import DynamicPanel, load_data
+from btlight.data.panel import load_data
 from btlight.ml.training.e2e import run
 from btlight.ml.training.portfolio_data import membership_exits, save_results
 from plot_results import plot_run
@@ -137,17 +137,6 @@ def main():
         print(f"Training log: {log_path}", flush=True)
         try:
             panel = load_data(args.panel, args.smoke)
-            # The synthetic smoke panel is daily and short, so it keeps Wang's 39/9/3.
-            synthetic = args.smoke and not args.panel
-            windows = (
-                {"train_months": 39, "validation_months": 9, "test_months": 3}
-                if synthetic
-                else {
-                    "train_months": args.train_months,
-                    "validation_months": args.validation_months,
-                    "test_months": args.test_months,
-                }
-            )
 
             result = run(
                 panel,
@@ -161,14 +150,16 @@ def main():
                 vol_anchor=not args.no_vol_anchor,
                 seed=args.seed,
                 depth=args.depth,
-                # Start near typical monthly variance (~8% vol); 1e-4 fits the daily synthetic panel.
-                initial_variance=1e-4 if synthetic else 6e-3,
-                first_test=args.first_test or ("2014-01-01" if synthetic else "2006-01-01"),
-                **windows,
+                # Start near the typical monthly variance of a single stock (~8% vol).
+                initial_variance=6e-3,
+                first_test=args.first_test or "2006-01-01",
+                train_months=args.train_months,
+                validation_months=args.validation_months,
+                test_months=args.test_months,
                 smoke=args.smoke,
                 distribution_output=distribution_output,
                 forecast_output=forecast_output,
-                executed_exits=membership_exits(panel) if isinstance(panel, DynamicPanel) else None,
+                executed_exits=membership_exits(panel),
                 log=log,
             )
             # Save the performance summary; Gaussian forecasts are exported by run().

@@ -7,7 +7,6 @@ from btlight.data.panel import (
     ACCOUNTING_INPUTS,
     MARKET_INPUTS,
     DynamicPanel,
-    Panel,
     load_data,
 )
 
@@ -68,7 +67,7 @@ def test_dynamic_loader_entry_exit_missingness_and_roundtrip(tmp_path):
     assert (panel.features[unavailable, missing] == 1).all()
     assert (~panel.label_mask(0)).sum() == 1
     panel.save(tmp_path / "panel.npz")
-    loaded = Panel.load(tmp_path / "panel.npz")
+    loaded = DynamicPanel.load(tmp_path / "panel.npz")
     np.testing.assert_array_equal(panel.features, loaded.features)
     np.testing.assert_array_equal(panel.targets, loaded.targets)
     # Future outcomes and future rows cannot change today's membership or features.
@@ -223,7 +222,7 @@ def test_dynamic_e2e_with_confirmed_exits(tmp_path, prediction, strategy):
     if strategy == "equal_weight":
         from btlight.ml.training.portfolio_data import experiment_splits
 
-        _, _, _, test = next(experiment_splits(p, "2021-01-01", range(len(p.dates)), True))
+        _, _, _, test = next(experiment_splits(p, "2021-01-01", True))
         previous = {}
         returns = []
         for t in test:

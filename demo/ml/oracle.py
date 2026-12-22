@@ -37,7 +37,7 @@ def main():
     windows = {"train_months": args.train_months, "validation_months": args.validation_months,
                "test_months": args.test_months}
     test = np.concatenate([ids for *_, ids in experiment_splits(
-        panel, args.first_test, range(len(panel.dates)), **windows)])
+        panel, args.first_test, **windows)])
     days = [panel.day(t) for t in test]
     weights, turnover = oracle_weights(
         [panel.targets[d] for d in days],

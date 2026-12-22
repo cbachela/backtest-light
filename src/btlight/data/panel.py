@@ -1,58 +1,11 @@
-"""Fixed or changing-universe panels with explicit feature/label availability."""
+"""Changing-universe panels with explicit feature/label availability."""
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
-import json
 
 import numpy as np
 import pandas as pd
-
-
-@dataclass
-class Panel:
-    dates: np.ndarray  # signal-availability dates
-    label_end: np.ndarray  # dates when realized targets become observable
-    features: np.ndarray  # [dates, assets, features], already point-in-time
-    targets: np.ndarray  # forward benchmark-relative returns
-    risk_returns: np.ndarray  # trailing benchmark-relative returns known on dates
-    raw_returns: np.ndarray  # forward raw returns for wealth/drawdown
-    assets: np.ndarray
-
-    def __post_init__(self):
-        self.dates = np.asarray(self.dates, dtype="datetime64[D]")
-        self.label_end = np.asarray(self.label_end, dtype="datetime64[D]")
-        t, n, _ = self.features.shape
-        if n < 2 or len(set(self.assets)) != n:
-            raise ValueError("at least two distinct assets are required")
-        if self.dates.shape != (t,) or self.label_end.shape != (t,):
-            raise ValueError("date shape mismatch")
-        if np.isnat(self.dates).any() or np.isnat(self.label_end).any():
-            raise ValueError("missing dates")
-        if not np.all(np.diff(self.dates) > np.timedelta64(0, "D")):
-            raise ValueError("signal dates must be strictly increasing")
-        if not np.all(self.label_end > self.dates):
-            raise ValueError("labels must become observable after signal dates")
-        for a in (self.targets, self.risk_returns, self.raw_returns):
-            if a.shape != (t, n):
-                raise ValueError("return shape mismatch")
-        if not all(
-            np.isfinite(a).all()
-            for a in (self.features, self.targets, self.risk_returns, self.raw_returns)
-        ):
-            raise ValueError("missing/nonfinite data: supply an explicit preprocessing policy")
-        if (self.raw_returns <= -1).any():
-            raise ValueError("raw simple returns must exceed -1")
-
-    @classmethod
-    def load(cls, path):
-        with np.load(path, allow_pickle=False) as data:
-            if "offsets" in data:
-                return DynamicPanel(**{key: data[key] for key in DynamicPanel.__dataclass_fields__})
-            return cls(**{key: data[key] for key in cls.__dataclass_fields__})
-
-    def save(self, path):
-        np.savez_compressed(path, **vars(self))
-
 
 MARKET_INPUTS = (
     "return_1",
@@ -183,6 +136,11 @@ class DynamicPanel:
         np.savez_compressed(path, **vars(self))
 
     @classmethod
+    def load(cls, path):
+        with np.load(path, allow_pickle=False) as data:
+            return cls(**{key: data[key] for key in cls.__dataclass_fields__})
+
+    @classmethod
     def from_cleaned(cls, path):
         """Use screened data, existing sector/date fills, then neutral placeholders.
 
@@ -252,34 +210,34 @@ class DynamicPanel:
         )
 
 
-def synthetic_panel(seed=7, periods=1400, assets=20, features=6):
-    """Synthetic diagnostics only: targets end two business dates after the signal."""
+def synthetic_panel(seed=7, periods=180, assets=20, features=6):
+    """Small monthly panel for tests and --smoke; the first feature carries some signal."""
     rng = np.random.default_rng(seed)
-    calendar = pd.bdate_range("2010-01-01", periods=periods + 2).values.astype("datetime64[D]")
-    x = rng.normal(size=(periods, assets, features))
-    target = 0.003 * x[:, :, 0] + rng.normal(0, 0.015, (periods, assets))
-    market = rng.normal(0.0002, 0.008, (periods, 1))
-    # At date t, the label generated at t-2 has just become known.
-    known = np.concatenate([rng.normal(0, 0.015, (2, assets)), target[:-2]])
-    return Panel(
-        calendar[:-2],
-        calendar[2:],
-        x,
-        target,
-        known,
-        target + market,
-        np.array([f"SYN{i:03}" for i in range(assets)]),
+    dates = pd.date_range("2000-01-31", periods=periods + 1, freq="ME").to_numpy(dtype="datetime64[D]")
+    rows = periods * assets
+    x = rng.normal(size=(rows, features))
+    # Each month's position is held from the day after its signal to the day after the next.
+    entry = np.repeat(dates[:-1] + np.timedelta64(1, "D"), assets)
+    return DynamicPanel(
+        dates=dates[:-1],
+        offsets=np.arange(periods + 1) * assets,
+        assets=np.array([f"SYN{i:03}" for i in range(assets)]),
+        asset_index=np.tile(np.arange(assets), periods),
+        features=x,
+        feature_names=np.array([f"x{i}" for i in range(features)]),
+        targets=0.01 * x[:, 0] + rng.normal(0, 0.08, rows),
+        entry_dates=entry,
+        label_end=np.repeat(dates[1:] + np.timedelta64(1, "D"), assets),
+        risk_variance=rng.uniform(0.004, 0.01, rows),
     )
 
 
 def load_data(path=None, smoke=False):
     if smoke and path is None:
         return synthetic_panel()
-    if path is not None:
-        if Path(path).is_dir():
-            return DynamicPanel.from_cleaned(path)
-        return Panel.load(path)
-    raise ValueError("choose --panel PATH or --smoke")
+    if path is None:
+        raise ValueError("choose --panel PATH or --smoke")
+    return DynamicPanel.from_cleaned(path) if Path(path).is_dir() else DynamicPanel.load(path)
 
 
 if __name__ == "__main__":

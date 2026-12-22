@@ -1,12 +1,10 @@
-"""Risk estimates, purged splits and reporting shared by the thesis models."""
+"""Holdings alignment, purged splits and reporting shared by the thesis models."""
 
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import torch
-
-from btlight.data.panel import DynamicPanel
 
 
 def align_holdings(previous_ids, previous_weights, current_ids, executed_exits=()):
@@ -55,43 +53,6 @@ def membership_exits(panel):
     }
 
 
-def covariance_factors(panel, lookback=252, floor=1e-8):
-    """Wang Section 4.4: one-year diagonal risk, using only known returns."""
-    if lookback < 2 or floor <= 0:
-        raise ValueError("lookback >= 2 and positive variance floor required")
-    result = {}
-    for t in range(lookback - 1, len(panel.dates)):
-        variance = panel.risk_returns[t - lookback + 1 : t + 1].var(axis=0, ddof=1)
-        result[t] = torch.diag(
-            torch.tensor(np.maximum(variance, floor) ** 0.5, dtype=torch.float64)
-        )
-    return result
-
-
-def correlation_factors(panel, lookback=252, shrinkage=0.1):
-    """Rolling return correlations, shrunk toward identity; no future labels used.
-
-    This historical correlation proxy is not a fitted DCC or residual model.
-    """
-    if lookback < 2 or not 0 < shrinkage <= 1:
-        raise ValueError("lookback >= 2 and shrinkage in (0, 1] required")
-    result = {}
-    n = len(panel.assets)
-    for t in range(lookback - 1, len(panel.dates)):
-        history = panel.risk_returns[t - lookback + 1 : t + 1]
-        centered = history - history.mean(axis=0)
-        norm = np.sqrt((centered**2).sum(axis=0))
-        standardized = centered / np.where(norm > 0, norm, 1)
-        correlation = standardized.T @ standardized
-        # Constant histories carry no measured correlation, but unit diagonal.
-        np.fill_diagonal(correlation, 1.0)
-        correlation = (1 - shrinkage) * correlation + shrinkage * np.eye(n)
-        result[t] = torch.linalg.cholesky(
-            torch.tensor(correlation, dtype=torch.float64)
-        )
-    return result
-
-
 def rolling_splits(
     panel, first_test, last_test=None, train_months=39, validation_months=9, test_months=3
 ):
@@ -116,16 +77,9 @@ def rolling_splits(
         test_start = np.datetime64(start, "D")
         test_end = np.datetime64(start + pd.DateOffset(months=test_months), "D")
         d = panel.dates
-        if isinstance(panel, DynamicPanel):
-            # Fail before purging; unknown outcomes must not silently remove dates.
-            panel.validate_portfolio_dates(
-                np.flatnonzero((d >= train_start) & (d < test_end))
-            )
-        label = (
-            np.array([panel.label_end[panel.day(t)].max() for t in range(len(d))])
-            if isinstance(panel, DynamicPanel)
-            else panel.label_end
-        )
+        # Fail before purging; unknown outcomes must not silently remove dates.
+        panel.validate_portfolio_dates(np.flatnonzero((d >= train_start) & (d < test_end)))
+        label = np.array([panel.label_end[panel.day(t)].max() for t in range(len(d))])
         train = np.flatnonzero(
             (d >= train_start) & (d < val_start) & (label < val_start)
         )
@@ -136,12 +90,9 @@ def rolling_splits(
         start += pd.DateOffset(months=test_months)
 
 
-def experiment_splits(panel, first_test, factors, smoke=False, **windows):
+def experiment_splits(panel, first_test, smoke=False, **windows):
     found = False
     for quarter, train, val, test in rolling_splits(panel, first_test, **windows):
-        train, val, test = [
-            np.array([t for t in ids if t in factors]) for ids in (train, val, test)
-        ]
         if smoke:
             train, val, test = train[-16:], val[-8:], test[:8]
         if not all(len(ids) for ids in (train, val, test)):
@@ -201,13 +152,12 @@ def period_returns(panel, records):
     JKP targets are excess returns, so both series and all metrics are excess returns.
     The equal-weight benchmark holds the whole eligible universe without costs.
     """
-    dynamic = isinstance(panel, DynamicPanel)
     rows = []
     for t, weights, cost in records:
-        realized = panel.targets[panel.day(t)] if dynamic else panel.raw_returns[t]
+        realized = panel.targets[panel.day(t)]
         rows.append({
             "date": str(panel.dates[t]),
-            "label_end": str(panel.label_end[panel.day(t)][0] if dynamic else panel.label_end[t]),
+            "label_end": str(panel.label_end[panel.day(t)][0]),
             "portfolio": float(weights @ realized - cost),
             "equal_weight": float(realized.mean()),
         })
